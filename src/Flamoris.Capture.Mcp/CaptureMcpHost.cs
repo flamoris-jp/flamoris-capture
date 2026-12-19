@@ -60,7 +60,9 @@ public sealed class CaptureMcpHost(CaptureSession session, IContactSheetRenderer
                     x = coordinate, y = coordinate, endX = coordinate, endY = coordinate,
                     steps = new { type = "integer", minimum = -5, maximum = 5 },
                     text = new { type = "string", minLength = 1, maxLength = 256 },
-                    key = new { type = "string" }
+                    key = new { type = "string" },
+                    startMs = new { type = "integer", minimum = 0, maximum = 900000 },
+                    durationMs = new { type = "integer", minimum = 1, maximum = 30000 }
                 }
             });
             yield return new HostTool<ControlCommand>("capture.control",

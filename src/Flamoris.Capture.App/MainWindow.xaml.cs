@@ -87,7 +87,8 @@ public partial class MainWindow : Window
     private async Task<McpDesktopAttachment> Attach(McpPermission permission)
     {
         ClearConsent();
-        var boundary = new McpBoundary(host, host.Tools(), new McpOptions { ApplicationLifetime = true, RequestTimeoutMs = 5000, MaxConcurrentRequests = 1 }, new McpDiagnostics(FlamorisLogger.Create()));
+        var tools = host.Tools().Where(t => permission == McpPermission.Edit || t.Kind == OperationKind.Query);
+        var boundary = new McpBoundary(host, tools, new McpOptions { ApplicationLifetime = true, RequestTimeoutMs = 5000, MaxConcurrentRequests = 1 }, new McpDiagnostics(FlamorisLogger.Create()));
         try { return new(boundary, await boundary.EnableAsync(permission)); }
         catch { boundary.Dispose(); throw; }
     }

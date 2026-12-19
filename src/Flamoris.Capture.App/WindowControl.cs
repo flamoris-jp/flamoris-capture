@@ -12,6 +12,14 @@ internal static class WindowControl
     private struct Point { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)]
     private struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GuiThread
+    {
+        public int Size, Flags;
+        public nint Active, Focus, Capture, Menu, Move, Caret;
+        public Rect CaretRect;
+    }
+    [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref GuiThread state);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern nint WindowFromPoint(Point point);
     [DllImport("user32.dll")] private static extern nint GetAncestor(nint window, uint flags);
@@ -51,6 +59,11 @@ internal static class WindowControl
         {
             Require(owner != 0 && owner != Environment.ProcessId && GetForegroundWindow() == root &&
                 GetAncestor(h, 2) == root && GetWindowThreadProcessId(h, out var pid) != 0 && pid == owner);
+            if (focus != 0)
+            {
+                var state = new GuiThread { Size = Marshal.SizeOf<GuiThread>() };
+                Require(GetGUIThreadInfo(0, ref state) && state.Focus == h && state.Active == root);
+            }
             Require(PostMessageW(h, message, w, l));
         }
         if (action.Action == "text")

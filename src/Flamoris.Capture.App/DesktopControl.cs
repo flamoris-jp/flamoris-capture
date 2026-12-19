@@ -15,7 +15,7 @@ public partial class MainWindow
     private CancellationTokenSource? audioStop, remoteSave;
     private Task<ProcessAudio?>? sound;
     private long consentGeneration;
-    private string saveState = "idle";
+    private volatile string saveState = "idle";
 
     private void ClearConsent()
     {
@@ -88,11 +88,12 @@ public partial class MainWindow
                     if (destination is null || session.Observation.Summary().FrameCount == 0)
                         throw new CaptureFault("save_unavailable");
                     if (exporting || session.Observation.IsRecording) throw new CaptureFault("busy");
-                    remoteSave = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token);
+                    remoteSave = new CancellationTokenSource();
                     exporting = true;
-                    exportTask = SaveToFolderAsync(Path.Combine(destination, $"Capture-{Guid.NewGuid():N}.mp4"), remoteSave.Token);
-                    result = "saving";
-                    break;
+                    var file = $"Capture-{Guid.NewGuid():N}.mp4";
+                    exportTask = SaveToFolderAsync(Path.Combine(destination, file), remoteSave.Token, action);
+                    return JsonSerializer.SerializeToElement(new { result = "saving", file });
+
                 default:
                     WindowControl.Send(ticket.Root, action, focus);
                     break;
@@ -117,9 +118,9 @@ public partial class MainWindow
             throw new CaptureFault("audio_unavailable");
         session.Observation.StartRecording(Rate.SelectedIndex switch { 1 => 30, 2 => 60, _ => 10 }, region);
         viewingRecording = playing = false;
-        JobLabel.Text = audio ? "録音準備中" : "";
+        JobLabel.Text = audio ? "音声取得中" : "";
         saveState = "idle";
-        audioStop = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token);
+        audioStop = new CancellationTokenSource();
         sound = audio ? RecordSoundAsync(approved.ProcessId, session.Observation.StartTicks,
             session.Observation.Completion, audioStop.Token) : null;
     }
@@ -141,21 +142,21 @@ public partial class MainWindow
         }
     }
 
-    private async Task ExportAsync(string path, CancellationToken token, bool remote = false)
+    private async Task ExportAsync(string path, CancellationToken token, ControlCommand? remote = null)
     {
         var audio = sound is null ? null : await sound;
-        if (remote && sound is not null && audio is null) throw new CaptureFault("audio_unavailable");
-        await VideoExporter.SaveMp4Async(session.Observation, path, token, audio, !remote);
+        if (remote is not null && sound is not null && audio is null) throw new CaptureFault("audio_unavailable");
+        await VideoExporter.SaveMp4Async(session.Observation, path, token, audio, remote is null, remote?.StartMs, remote?.DurationMs);
     }
 
-    private async Task SaveToFolderAsync(string path, CancellationToken token)
+    private async Task SaveToFolderAsync(string path, CancellationToken token, ControlCommand request)
     {
         saveState = "saving";
         JobLabel.Text = "保存中";
         try
         {
             await Task.Yield();
-            await ExportAsync(path, token, true);
+            await ExportAsync(path, token, request);
             saveState = "saved";
             JobLabel.Text = "保存完了";
         }

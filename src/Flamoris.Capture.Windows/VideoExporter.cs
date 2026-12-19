@@ -13,10 +13,13 @@ namespace Flamoris.Capture.Windows;
 // Acquisition ends before export starts, keeping both capture and export memory bounded.
 public static class VideoExporter
 {
-    public static async Task SaveMp4Async(ObservationWorkspace recording, string destination, CancellationToken token = default, ProcessAudio? audio = null, bool overwrite = true)
+    public static async Task SaveMp4Async(ObservationWorkspace recording, string destination, CancellationToken token = default, ProcessAudio? audio = null, bool overwrite = true,
+        int? startMs = null, int? durationMs = null)
     {
         if (recording.IsRecording) throw new CaptureFault("busy");
         var frames = recording.Frames(false);
+        if (startMs is int start && durationMs is int length)
+            frames = frames.Where(f => f.TimeMs >= start && f.TimeMs < start + length).ToArray();
         if (frames.Length == 0) throw new CaptureFault("frame_unavailable");
         int width = frames[0].Image.OutputWidth, height = frames[0].Image.OutputHeight;
         // H.264 encoders require even dimensions. Pad only the last row/column with black.
@@ -61,7 +64,7 @@ public static class VideoExporter
                     return;
                 }
                 if (index >= frames.Length) { e.Request.Sample = null; return; }
-                var frame = recording.ReadFrame(index, disclosure: false);
+                var frame = recording.ReadFrame(frames[index].Index, disclosure: false);
                 using var input = new InMemoryRandomAccessStream();
                 await input.WriteAsync(frame.Bytes.AsBuffer()); input.Seek(0);
                 var decoder = await BitmapDecoder.CreateAsync(input);
