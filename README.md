@@ -10,11 +10,11 @@ The current one-window scope is being reviewed for a stable milestone in [#6](ht
 
 ## Desktop control preview
 
-See [operator guide](docs/CONTROL.md) for the opt-in edit catalog, foreground input, region recording, process audio and timed exports. These features need local acceptance. The previous read-only contract continues to apply to observation connections. The guide supersedes older observation-only instructions for the standalone edit mode.
+See [operator guide](docs/CONTROL.md) for the opt-in edit catalog, target-scoped background input, region recording, process audio and timed exports. These features need local acceptance. The previous read-only contract continues to apply to observation connections. The guide supersedes older observation-only instructions for the standalone edit mode.
 
 ## What works
 
-- Compact toolbar and large preview; the human chooses one window. **画面共有** gates all live pixel acquisition, recording and MCP images. Both checkboxes start OFF at restart.
+- Compact toolbar and large preview; the human chooses one window. **画面共有** gates all live pixel acquisition, recording and MCP images. Sharing and interaction logging start off.
 - No session ID lookup: `capture.screenshot.get` and `capture.session.get` accept `{ "input": {} }`. Optional explicit session IDs remain compatible and stale IDs are rejected.
 - **録画開始 / 録画停止** retain a bounded JPEG frame sequence (target 10/30/60 fps, max edge 1280, 15 minutes / 9,000 frames / 512 MiB of frame files). The EXE plays/scrubs it and saves H.264 MP4 with optional process audio using Windows' encoder after acquisition stops. Source stalls can reduce actual FPS; timestamps preserve gaps. Cursor pixels are excluded.
 - AI obtains a summary, a selected frame by index/time, a single contact sheet of up to nine frames, or a page of operation events. The whole video is never sent through MCP.
@@ -44,10 +44,10 @@ See [Setup](docs/SETUP.md) for the DLL contract and request examples, [Hub conne
 
 ## Usage
 
-1. Choose a window and click **対象にする**. This binds a target without acquiring pixels.
-2. Connect **MCP / AI → 接続 → 読み取り専用** independently of a target, then select a window and enable **画面共有**, acknowledging the notice. The preview updates only while enabled. AI can now request the currently shared window without knowing an internal ID.
-3. Optionally enable **操作記録**. It works with screen sharing OFF too; the MCP connection is independent of either checkbox. Recognized text-entry controls are excluded. Other foreground applications are excluded.
-4. For video, enable screen sharing and click **録画開始**. **録画停止** finishes frame acquisition; **録画を見る**, the slider and **再生** inspect it. **MP4を保存** exports a silent video; **操作履歴を保存** exports synchronized JSON. A new recording replaces the previous temporary recording and starts a fresh frame/event timeline.
+1. Open the refreshed list and select a window. This binds a target without acquiring pixels.
+2. Connect **MCP / AI → 接続 → 読み取り専用** independently of a target, then select a window and press **共有**, reviewing the requested permissions under **設定 → 共有の詳細**. The preview updates only while enabled. AI can now request the currently shared window without knowing an internal ID.
+3. Optionally enable **操作記録**. It works with screen sharing OFF too; the MCP connection is independent of either setting. Recognized text-entry controls are excluded. Other foreground applications are excluded.
+4. For video, enable screen sharing and click **録画開始**. **録画停止** finishes frame acquisition; **録画を見る**, the slider and **再生** inspect it. **MP4を保存** exports video with optional application audio; **操作履歴を保存** exports synchronized JSON. A new recording replaces the previous temporary recording and starts a fresh frame/event timeline.
 5. Screen sharing OFF immediately cancels live pixel acquisition/recording, clears the live preview and invalidates old content authority while keeping MCP connected. Operation recording has its own OFF switch. **すべて停止** also clears the target and stops both. Restart/target loss/OS lock never resumes acquisition automatically.
 
 Stopped footage remains locally saveable until replaced or the app exits. Previously revoked footage cannot become MCP-readable merely by enabling sharing again. Temporary frame files are deleted on normal replacement/exit; a crash may leave files in the current user's temporary `FLAMORIS-Capture` directory. MP4/JSON files deliberately saved by the human remain under their control.
