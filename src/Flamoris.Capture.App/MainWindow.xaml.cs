@@ -281,6 +281,7 @@ public partial class MainWindow : Window
             if (!closing) MessageBox.Show(this, "MP4を保存しました。", "FLAMORIS Capture");
         }
         catch (OperationCanceledException) { }
+        catch (ExportTransferException error) { ShowRecovery(error); }
         catch (Exception fault) { ShowError(fault is CaptureFault f ? f.Code : "encoding_failed"); }
         finally { exporting = false; UpdateStatus(); }
     }

@@ -144,6 +144,22 @@ public partial class MainWindow
         await VideoExporter.SaveMp4Async(session.Observation, path, token, audio, remote is null, remote?.StartMs, remote?.DurationMs);
     }
 
+    private void ShowRecovery(ExportTransferException error)
+    {
+        if (closing) return;
+        string reason = error.InnerException switch
+        {
+            UnauthorizedAccessException => "保存先へのアクセスが拒否されました。",
+            OperationCanceledException => "転送を中止しました。",
+            IOException { Message: "size_mismatch" or "hash_mismatch" } => "転送後の照合に失敗しました。",
+            _ => "保存先への転送が完了しませんでした。"
+        };
+        JobLabel.Text = "転送未完了（ローカルに保存済み）";
+        JobLabel.ToolTip = error.LocalPath;
+        MessageBox.Show(this, $"{reason}\n完成した動画は次の場所に残っています。\n{error.LocalPath}",
+            "動画の保存", MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
     private async Task SaveToFolderAsync(string path, CancellationToken token, ControlCommand request)
     {
         saveState = "saving";
@@ -154,6 +170,11 @@ public partial class MainWindow
             await ExportAsync(path, token, request);
             saveState = "saved";
             JobLabel.Text = "保存完了";
+        }
+        catch (ExportTransferException error)
+        {
+            saveState = "failed";
+            ShowRecovery(error);
         }
         catch { saveState = "failed"; JobLabel.Text = "保存失敗または中止"; }
         finally { exporting = false; }
