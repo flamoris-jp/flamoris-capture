@@ -11,6 +11,7 @@
         <MenuItem Header="録画の設定" x:Name="RecordingOptions">
           <MenuItem Header="録画範囲とフレームレート…" Click="EditRecordingOptions"/>
           <MenuItem x:Name="FolderButton" Header="遠隔保存先を選択…" Click="ChooseFolder"/>
+          <MenuItem x:Name="ForgetFolderButton" Header="遠隔保存先の記憶を消す" Click="ForgetFolder"/>
         </MenuItem>
         <Separator/>
         <MenuItem x:Name="Operations" Header="操作記録（キー・マウス）" IsCheckable="True" Click="ChangeOperations"/>

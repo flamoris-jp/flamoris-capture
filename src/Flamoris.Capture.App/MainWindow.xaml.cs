@@ -36,6 +36,8 @@ public partial class MainWindow : Window
         Audio.IsEnabled = Audio.IsChecked = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348);
         host = new(session, new ContactSheetRenderer(), ControlAsync, () => saveState);
         string settings = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FLAMORIS", "Capture", "mcp-settings.json");
+        folderPreference = new ExportFolderPreference(Path.GetDirectoryName(settings)!);
+        SetDestination(folderPreference.Load());
         mcp = new(this, McpMenu, "flamoris.capture", settings, "FLAMORIS/Capture",
             Path.Combine(AppContext.BaseDirectory, "Flamoris.Capture.Bridge.exe"), Attach,
             () => !closing);
