@@ -11,6 +11,7 @@ namespace Flamoris.Capture.App;
 
 public partial class MainWindow
 {
+    private readonly ExportFolderPreference folderPreference;
     private string? consentSession, destination;
     private CancellationTokenSource? audioStop, remoteSave;
     private Task<ProcessAudio?>? sound;
@@ -36,7 +37,8 @@ public partial class MainWindow
         if (!Remote.IsChecked && !RemoteRecord.IsChecked && !Audio.IsChecked) return notice.Confirm(this);
         string message = $"「{selectedChoice?.Title}」を共有しますか？\n\n{SharedFeatures()}";
         if (Remote.IsChecked) message += "\n背面でもクリックや文字入力、送信が可能になります。";
-        if (RemoteRecord.IsChecked) message += "\n録画開始で前の一時録画が置き換わります。保存先は手元で選択します。";
+        if (RemoteRecord.IsChecked) message += "\n録画開始で前の一時録画が置き換わります。" +
+            "\n遠隔保存先：" + (destination ?? "未設定（設定 → 録画の設定）");
         if (Audio.IsChecked) message += "\n同じアプリの別画面や子プロセスの音も録音されることがあります。";
         return MessageBox.Show(this, message + "\n\n機密情報を表示しないでください。", "共有の確認",
             MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
@@ -46,9 +48,30 @@ public partial class MainWindow
     {
         var picker = new OpenFolderDialog { Title = "遠隔保存先（共有フォルダーも選択可）" };
         if (picker.ShowDialog(this) != true) return;
-        destination = picker.FolderName;
-        FolderButton.ToolTip = destination;
-        FolderButton.Header = "遠隔保存先を変更…";
+        RememberDestination(picker.FolderName);
+    }
+
+    private void ForgetFolder(object sender, RoutedEventArgs e) => RememberDestination(null);
+
+    private void RememberDestination(string? folder)
+    {
+        try
+        {
+            folderPreference.Save(folder);
+            SetDestination(folder);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            MessageBox.Show(this, "保存先の設定を変更できませんでした。以前の設定を維持します。", "録画の設定");
+        }
+    }
+
+    private void SetDestination(string? folder)
+    {
+        destination = folder;
+        FolderButton.ToolTip = folder;
+        FolderButton.Header = folder is null ? "遠隔保存先を選択…" : "遠隔保存先を変更…";
+        ForgetFolderButton.Visibility = folder is null ? Visibility.Collapsed : Visibility.Visible;
         consentGeneration++;
     }
 
