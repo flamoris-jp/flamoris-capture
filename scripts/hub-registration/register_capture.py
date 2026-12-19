@@ -78,7 +78,12 @@ def build_spec(current, token):
     # Config.Image, labels, command, user, mounts, limits and security flags remain identical.
     return spec
 
+OBSERVE = TOOLS.copy()
 def validate_catalog(catalog):
+    if any(x.get('name') == 'capture.control' for x in catalog.get('tools', [])):
+        TOOLS.add('capture.control')
+    else:
+        TOOLS.discard('capture.control')
     if (catalog.get('id') != 'capture' or catalog.get('namespace') != 'capture'
         or catalog.get('transport') != 'reverse-websocket' or catalog.get('product_id') != 'flamoris.capture'
         or catalog.get('connector_token_env') != TOKEN_KEY
@@ -191,7 +196,7 @@ def update_catalog(args):
     legacy = {'mcp.context', 'capture.session.get', 'capture.screenshot.get'}
     for key in ('id', 'namespace', 'transport', 'product_id', 'connector_token_env'):
         if previous.get(key) != catalog[key]: raise Failure('existing_capture_requires_review')
-    if {tool['name'] for tool in previous.get('tools', [])} not in (legacy, TOOLS):
+    if {tool['name'] for tool in previous.get('tools', [])} not in (legacy, OBSERVE, OBSERVE | {'capture.control'}):
         raise Failure('existing_capture_requires_review')
     current = docker('GET', '/containers/' + NAME + '/json')
     if not current['State']['Running']: raise Failure('hub_not_running')

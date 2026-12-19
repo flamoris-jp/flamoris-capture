@@ -5,7 +5,8 @@ using Flamoris.Mcp.Core;
 
 namespace Flamoris.Capture.Mcp;
 
-public sealed class CaptureMcpHost(CaptureSession session, IContactSheetRenderer? sheets = null) : IMcpHost
+public sealed class CaptureMcpHost(CaptureSession session, IContactSheetRenderer? sheets = null,
+    Func<ControlCommand, RequestContext, CancellationToken, Task<JsonElement>>? control = null, Func<string>? saveStatus = null) : IMcpHost
 {
     private readonly string runtimeId = Guid.NewGuid().ToString("N");
     public HostSnapshot Snapshot
@@ -49,6 +50,32 @@ public sealed class CaptureMcpHost(CaptureSession session, IContactSheetRenderer
 
     public IEnumerable<HostTool> Tools()
     {
+        if (control is not null)
+        {
+            var coordinate = new { type = "integer", minimum = 0, maximum = 32767 };
+            var schema = JsonSerializer.SerializeToElement(new {
+                type = "object", additionalProperties = false, required = new[] { "action" },
+                properties = new {
+                    action = new { type = "string", @enum = ControlCommand.Actions },
+                    x = coordinate, y = coordinate, endX = coordinate, endY = coordinate,
+                    steps = new { type = "integer", minimum = -5, maximum = 5 },
+                    text = new { type = "string", minLength = 1, maxLength = 256 },
+                    key = new { type = "string" }
+                }
+            });
+            yield return new HostTool<ControlCommand>("capture.control",
+                "One locally enabled action on the shared target. Client pixels, signed wheel steps. Check result before retry.",
+                schema, OperationKind.Mutation, Decode<ControlCommand>, async (ctx, request, token) =>
+                {
+                    try
+                    {
+                        request.Validate();
+                        await BindContent(ctx, null, true);
+                        return await control(request, ctx, token);
+                    }
+                    catch (CaptureFault e) { throw new McpFault(e.Code); }
+                }) { RequiresDocument = false };
+        }
         yield return new HostTool<SessionRequest>("capture.session.get", "Read the currently approved window and limits. No sessionId needed; no pixels or window enumeration.",
             Schema(false), OperationKind.Query, Decode<SessionRequest>, async (ctx, request, _) =>
             {
@@ -78,7 +105,11 @@ public sealed class CaptureMcpHost(CaptureSession session, IContactSheetRenderer
         yield return new HostTool<SessionRequest>("capture.recording.get", "Read the current recording summary and bounded resource counters. Acquisition is controlled by the human UI.",
             Schema(false), OperationKind.Query, Decode<SessionRequest>, async (ctx, request, _) =>
             {
-                try { await BindContent(ctx, request.SessionId, false); return await ctx.ReadAsync(() => { session.ResolveSession(request.SessionId, false); return JsonSerializer.SerializeToElement(session.Observation.Summary(), Json); }); }
+                try { await BindContent(ctx, request.SessionId, false); return await ctx.ReadAsync(() => { session.ResolveSession(request.SessionId, false); var summary = session.Observation.Summary();
+                    if (saveStatus is null || summary.RecordingId is null) return JsonSerializer.SerializeToElement(summary, Json);
+                    var node = JsonSerializer.SerializeToNode(summary, Json)!;
+                    node["saveState"] = saveStatus();
+                    return JsonSerializer.SerializeToElement(node); }); }
                 catch (CaptureFault e) { throw new McpFault(e.Code); }
             }, foreground: false) { RequiresDocument = false };
         yield return new HostTool<EventsRequest>("capture.events.get", "Read a page of recorded target-window key and mouse events, relative to the recording QPC time origin. Never starts recording.",

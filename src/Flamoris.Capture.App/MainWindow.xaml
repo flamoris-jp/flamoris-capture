@@ -15,9 +15,21 @@
           <CheckBox x:Name="Operations" Content="操作記録" Checked="ChangeOperations" Unchecked="ChangeOperations" VerticalAlignment="Center" Margin="0,0,12,6"/>
           <Button Content="すべて停止" Click="StopCapture" Padding="10,4" Margin="0,0,0,6"/>
         </WrapPanel>
+        <WrapPanel Margin="0,0,0,6" VerticalAlignment="Center">
+          <CheckBox x:Name="Remote" Content="遠隔操作" Click="ConsentChanged" Margin="0,0,12,0"/>
+          <CheckBox x:Name="RemoteRecord" Content="遠隔録画・保存" Click="ConsentChanged" Margin="0,0,12,0"/>
+          <CheckBox x:Name="Audio" Content="アプリ音声" Click="ConsentChanged" Margin="0,0,12,0"/>
+          <TextBlock Text="録画範囲 " VerticalAlignment="Center"/>
+          <TextBox x:Name="RegionInput" Width="142" ToolTip="左,上,幅,高さ（元画像のピクセル）。空欄は全体"/>
+          <ComboBox x:Name="Rate" Width="76" SelectedIndex="0" Margin="8,0">
+            <ComboBoxItem>10 fps</ComboBoxItem><ComboBoxItem>30 fps</ComboBoxItem><ComboBoxItem>60 fps</ComboBoxItem>
+          </ComboBox>
+          <Button x:Name="FolderButton" Content="保存先を選択" Click="ChooseFolder"/>
+          <TextBlock x:Name="JobLabel" Margin="8,0" VerticalAlignment="Center"/>
+        </WrapPanel>
         <WrapPanel>
           <Button x:Name="CaptureButton" Content="静止画を取得" Click="CaptureLocal" Padding="10,4" Margin="0,0,6,0"/>
-          <Button x:Name="RecordButton" Content="録画開始" Click="StartRecording" Padding="10,4" Margin="0,0,6,0" ToolTip="音声なし・10fps・最大15分"/>
+          <Button x:Name="RecordButton" Content="録画開始" Click="StartRecording" Padding="10,4" Margin="0,0,6,0" ToolTip="最大15分・9000コマ・画像512 MiBまで"/>
           <Button x:Name="StopRecordButton" Content="録画停止" Click="StopRecording" Padding="10,4" Margin="0,0,6,0"/>
           <Button x:Name="SaveVideoButton" Content="MP4を保存" Click="SaveVideo" Padding="10,4" Margin="0,0,6,0"/>
           <Button x:Name="SaveEventsButton" Content="操作履歴を保存" Click="SaveEvents" Padding="10,4"/>
