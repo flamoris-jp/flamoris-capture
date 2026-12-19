@@ -82,11 +82,13 @@ public static class VideoExporter
             finally { deferral.Complete(); }
         };
         string output = Path.GetFullPath(destination);
-        string temporary = Path.Combine(Path.GetDirectoryName(output)!, "." + Guid.NewGuid().ToString("N") + ".mp4");
+        string temporary = VerifiedExport.NewLocalPath();
+        bool created = false;
         try
         {
-            var folder = await StorageFolder.GetFolderFromPathAsync(Path.GetDirectoryName(output)!);
+            var folder = await StorageFolder.GetFolderFromPathAsync(Path.GetDirectoryName(temporary)!);
             var file = await folder.CreateFileAsync(Path.GetFileName(temporary), CreationCollisionOption.FailIfExists);
+            created = true;
             using (var stream = await file.OpenAsync(FileAccessMode.ReadWrite))
             {
                 var transcoder = new MediaTranscoder { HardwareAccelerationEnabled = true };
@@ -97,9 +99,13 @@ public static class VideoExporter
                 token.ThrowIfCancellationRequested();
                 if (index != frames.Length || audio is not null && audioIndex != audioFrames) throw new CaptureFault("encoding_failed");
             }
-            token.ThrowIfCancellationRequested();
-            File.Move(temporary, output, overwrite);
         }
-        finally { try { File.Delete(temporary); } catch (IOException) { } }
+        catch
+        {
+            if (created) VerifiedExport.TryRemove(temporary);
+            throw;
+        }
+        // Keep network opens, flushes and renames off the desktop dispatcher.
+        await Task.Run(() => VerifiedExport.PublishAsync(temporary, output, overwrite, token));
     }
 }
