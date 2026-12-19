@@ -57,7 +57,7 @@ public partial class MainWindow
 
     private nint Authorize(ControlCommand command)
     {
-        if (closing || consentSession != session.Info.SessionId || approved is null ||
+        if (closing || !IsEnabled || consentSession != session.Info.SessionId || approved is null ||
             selectedChoice is null || !session.IsCurrent(approved)) throw new CaptureFault("forbidden");
         bool recorder = command.Action is "recordStart" or "recordStop" or "save";
         if ((recorder ? RemoteRecord : Remote).IsChecked != true) throw new CaptureFault("forbidden");
@@ -116,13 +116,18 @@ public partial class MainWindow
         if (approved is null || !session.IsCurrent(approved)) throw new CaptureFault("forbidden");
         if (audio && (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348) || consentSession != session.Info.SessionId))
             throw new CaptureFault("audio_unavailable");
-        session.Observation.StartRecording(Rate.SelectedIndex switch { 1 => 30, 2 => 60, _ => 10 }, region);
+        session.Invoke(() =>
+        {
+            if (!session.IsCurrent(approved)) throw new CaptureFault("forbidden");
+            session.Observation.StartRecording(Rate.SelectedIndex switch { 1 => 30, 2 => 60, _ => 10 }, region);
+            audioStop = new CancellationTokenSource();
+            return true;
+        });
         viewingRecording = playing = false;
         JobLabel.Text = audio ? "音声取得中" : "";
         saveState = "idle";
-        audioStop = new CancellationTokenSource();
         sound = audio ? RecordSoundAsync(approved.ProcessId, session.Observation.StartTicks,
-            session.Observation.Completion, audioStop.Token) : null;
+            session.Observation.Completion, audioStop!.Token) : null;
     }
 
     private async Task<ProcessAudio?> RecordSoundAsync(uint pid, long origin, Task done, CancellationToken token)

@@ -8,17 +8,21 @@ A Windows screen-observation toolkit for people and AI: a reusable capture DLL, 
 
 The current one-window scope is being reviewed for a stable milestone in [#6](https://github.com/flamoris-jp/flamoris-capture/issues/6). Basic workflow acceptance, remaining revoke/save/platform checks, repository status and binary releases are tracked separately; planned rectangle/monitor features are not prerequisites for that scoped review.
 
+## Desktop control preview
+
+See [operator guide](docs/CONTROL.md) for the opt-in edit catalog, foreground input, region recording, process audio and timed exports. These features need local acceptance. The previous read-only contract continues to apply to observation connections. The guide supersedes older observation-only instructions for the standalone edit mode.
+
 ## What works
 
 - Compact toolbar and large preview; the human chooses one window. **画面共有** gates all live pixel acquisition, recording and MCP images. Both checkboxes start OFF at restart.
 - No session ID lookup: `capture.screenshot.get` and `capture.session.get` accept `{ "input": {} }`. Optional explicit session IDs remain compatible and stale IDs are rejected.
-- **録画開始 / 録画停止** retain a bounded JPEG frame sequence (nominal 10fps, max edge 1280, 15 minutes / 9,000 frames / 512 MiB of frame files). The EXE plays/scrubs it and saves silent H.264 MP4 using Windows' encoder after acquisition stops. Source stalls can reduce actual FPS; timestamps preserve gaps. Cursor pixels are excluded.
+- **録画開始 / 録画停止** retain a bounded JPEG frame sequence (target 10/30/60 fps, max edge 1280, 15 minutes / 9,000 frames / 512 MiB of frame files). The EXE plays/scrubs it and saves H.264 MP4 with optional process audio using Windows' encoder after acquisition stops. Source stalls can reduce actual FPS; timestamps preserve gaps. Cursor pixels are excluded.
 - AI obtains a summary, a selected frame by index/time, a single contact sheet of up to nine frames, or a page of operation events. The whole video is never sent through MCP.
 - **操作記録** independently records physical keys (including Blender single-letter/numpad keys), target-local mouse buttons/movement/wheel. Only the selected foreground root window qualifies. Yellow **操作記録中** and red **録画中** badges reflect actual acquisition state.
 - A shared first-use notice has only OK and an initially unchecked **次回からこのメッセージを表示しない**. **設定 → 安全確認メッセージを表示する** restores it. No acquisition begins before OK.
 - Core/Wpf 1.4.0 still own MCP transport, authorization, providers, connection UI and single-image results. No second session/target authority is introduced.
 
-**Limitations:** one window only; no monitor/rectangle capture, audio, cursor overlay, imported-video player, input replay, comparison, installer or signing. Input recording suppresses keys in UI Automation-recognized password/editable/text controls; custom controls may not report their nature, and physical key sequences can reveal typed information. The notice and explicit stop remain essential. The tested workflow and remaining OS/GPU/Blender cases are recorded in [Windows acceptance](docs/WINDOWS-ACCEPTANCE.md).
+**Limitations:** one window only; no monitor capture, cursor overlay, imported-video player, input replay, comparison, installer or signing. Input recording suppresses keys in UI Automation-recognized password/editable/text controls; custom controls may not report their nature, and physical key sequences can reveal typed information. The notice and explicit stop remain essential. The tested workflow and remaining OS/GPU/Blender cases are recorded in [Windows acceptance](docs/WINDOWS-ACCEPTANCE.md).
 
 ## Build and run
 

@@ -12,6 +12,15 @@ public sealed class ProcessAudio
     private readonly MemoryStream pcm = new();
     private ProcessAudio() { }
 
+    internal static ProcessAudio FromPcm(ReadOnlySpan<byte> samples)
+    {
+        if (samples.Length % Stride != 0 || samples.Length > Rate * Stride * 901)
+            throw new CaptureFault("invalid_request");
+        var data = new ProcessAudio();
+        data.pcm.Write(samples);
+        return data;
+    }
+
     public byte[] Slice(double startMs, int count)
     {
         if (!double.IsFinite(startMs) || startMs < 0 || startMs > ObservationWorkspace.MaximumDurationMs + 1000 ||
