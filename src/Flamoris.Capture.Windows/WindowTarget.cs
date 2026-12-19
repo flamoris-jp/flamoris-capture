@@ -20,6 +20,7 @@ public sealed class WindowTarget : ICaptureTarget
     { ImagePolicy.ValidateSource(size.Width, size.Height); CaptureSize = size; }
     internal nint Handle { get; }
     public string DisplayName => Item.DisplayName;
+    public uint ProcessId => pid;
     private readonly uint pid;
     private readonly long processStarted;
     private int closed;

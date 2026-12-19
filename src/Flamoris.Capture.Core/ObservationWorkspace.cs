@@ -15,7 +15,7 @@ public sealed record RecordingSummary(bool Recording, bool RecordingOperations, 
     string FrameSelection = "timeMs selects the frame at or immediately before that time; frameIndex is zero-based");
 public sealed record EventPage(InteractionEvent[] Events, long NextSequence, long DroppedEvents, long ClockOriginTicks);
 
-// Human controls acquisition. MCP can only inspect this bounded, already approved workspace.
+// Acquisition settings belong to the approved desktop session.
 // All state changes run on the capture session's authority lane. No external path selector exists.
 public sealed class ObservationWorkspace : IDisposable
 {
@@ -53,14 +53,19 @@ public sealed class ObservationWorkspace : IDisposable
         bool visible = !disclosure || ownerSession == session.Info.SessionId && session.Info.SharingAllowed;
         return new RecordingSummary(worker is { IsCompleted: false }, operations, visible ? frames.Count : 0,
             worker is { IsCompleted: false } || operations ? Math.Max(duration, NowMs) : duration, visible ? bytes : 0,
-            events.Count, dropped, Fps, reason, visible ? recordingId : null);
+            events.Count, dropped, RecordingRate, reason, visible ? recordingId : null);
     });
-    public void StartRecording() => session.Invoke(() =>
+    public int RecordingRate { get; private set; } = Fps;
+    public long StartTicks => recordingOrigin;
+    public void StartRecording() => StartRecording(Fps, null);
+    public void StartRecording(int rate, PixelRect? region) => session.Invoke(() =>
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         string expected = session.ResolveSession();
         if (worker is { IsCompleted: false }) throw new CaptureFault("busy");
-        DeleteFrames(strict: true); frames.Clear(); bytes = 0; duration = 0; reason = null;
+        if (rate is not (10 or 30 or 60)) throw new CaptureFault("invalid_request");
+        new ScreenshotRequest { Roi = region }.Validate();
+        DeleteFrames(strict: true); RecordingRate = rate; frames.Clear(); bytes = 0; duration = 0; reason = null;
         // A new recording starts a new synchronized frame/event timeline.
         events.Clear(); origin = recordingOrigin = ObservationClock.Ticks; dropped = 0;
         ownerSession = expected;
@@ -69,12 +74,12 @@ public sealed class ObservationWorkspace : IDisposable
         Directory.CreateDirectory(directory);
         acquisition?.Dispose(); acquisition = new();
         var token = acquisition.Token;
-        worker = Task.Run(() => Record(expected, token));
+        worker = Task.Run(() => Record(expected, region, token));
         return true;
     });
-    private async Task Record(string expected, CancellationToken token)
+    private async Task Record(string expected, PixelRect? region, CancellationToken token)
     {
-        using var cadence = new PeriodicTimer(TimeSpan.FromSeconds(1d / Fps));
+        using var cadence = new PeriodicTimer(TimeSpan.FromSeconds(1d / RecordingRate));
         try
         {
             do
@@ -82,7 +87,7 @@ public sealed class ObservationWorkspace : IDisposable
                 token.ThrowIfCancellationRequested();
                 if (session.Invoke(() => NowMs >= MaximumDurationMs)) throw new CaptureFault("resource_limit");
                 CaptureResult result;
-                try { result = await session.CaptureAsync(new() { SessionId = expected, MaxEdge = 1280, RequireExactSize = true }, false, token); }
+                try { result = await session.CaptureAsync(new() { SessionId = expected, Roi = region, MaxEdge = 1280, RequireExactSize = true }, false, token); }
                 catch (CaptureFault f) when (f.Code is "busy" or "frame_unavailable" or "timeout") { continue; }
                 session.Invoke(() =>
                 {
@@ -93,7 +98,8 @@ public sealed class ObservationWorkspace : IDisposable
                     if (frames.Count > 0 && (result.Image.OutputWidth != frames[0].Image.OutputWidth || result.Image.OutputHeight != frames[0].Image.OutputHeight))
                         throw new CaptureFault("geometry_changed");
                     // Monotonic timestamps, from WGC's QPC clock shared with input events.
-                    if (frames.Count > 0 && time <= frames[^1].TimeMs) throw new CaptureFault("timestamp_unavailable");
+                    if (frames.Count > 0 && time == frames[^1].TimeMs) return false;
+                    if (frames.Count > 0 && time < frames[^1].TimeMs) throw new CaptureFault("timestamp_unavailable");
                     File.WriteAllBytes(FramePath(frames.Count), result.Image.Bytes);
                     frames.Add(new(frames.Count, time, result.Metadata)); bytes += result.Image.Bytes.Length; duration = time;
                     return true;

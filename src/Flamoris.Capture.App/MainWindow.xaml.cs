@@ -24,6 +24,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private TargetInputRecorder? input;
     private WindowChoice? selectedChoice;
+    private WindowTarget? approved;
     private bool closing, previewUpdating, exporting, viewingRecording, playing, updatingControls;
     private long playbackOrigin, nextPreview;
     private double playbackOffset;
@@ -31,7 +32,7 @@ public partial class MainWindow : Window
     private readonly CancellationTokenSource shutdown = new();
     public MainWindow()
     {
-        InitializeComponent(); host = new(session, new ContactSheetRenderer());
+        InitializeComponent(); host = new(session, new ContactSheetRenderer(), ControlAsync, () => saveState);
         string settings = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FLAMORIS", "Capture", "mcp-settings.json");
         mcp = new(this, McpMenu, "flamoris.capture", settings, "FLAMORIS/Capture",
             Path.Combine(AppContext.BaseDirectory, "Flamoris.Capture.Bridge.exe"), Attach,
@@ -79,26 +80,27 @@ public partial class MainWindow : Window
         input?.Dispose(); session.Stop(); shutdown.Cancel(); mcp.Shutdown();
         SystemEvents.SessionSwitch -= SessionSwitch; SystemEvents.PowerModeChanged -= PowerModeChanged;
         session.Invalidating -= SessionInvalidated;
-        try { await session.Observation.Completion; if (exportTask is not null) await exportTask; }
+        try { await session.Observation.Completion; if (sound is not null) await sound; if (exportTask is not null) await exportTask; }
         catch { }
         session.Dispose(); shutdown.Dispose(); Close();
     }
     private async Task<McpDesktopAttachment> Attach(McpPermission permission)
     {
-        if (permission != McpPermission.ReadOnly)
-        {
-            MessageBox.Show(this, "Captureは読み取り専用で接続します。\n接続確認画面で「読み取り専用」を選択してください。", "FLAMORIS Capture");
-            throw new McpFault(McpErrors.Forbidden);
-        }
-        var boundary = new McpBoundary(host, host.Tools(), new McpOptions { ApplicationLifetime = true, RequestTimeoutMs = 5000, MaxConcurrentRequests = 1 }, new McpDiagnostics(FlamorisLogger.Create()));
-        try { return new(boundary, await boundary.EnableAsync(McpPermission.ReadOnly)); }
+        ClearConsent();
+        var tools = host.Tools().Where(t => permission == McpPermission.Edit || t.Kind == OperationKind.Query);
+        var boundary = new McpBoundary(host, tools, new McpOptions { ApplicationLifetime = true, RequestTimeoutMs = 5000, MaxConcurrentRequests = 1 }, new McpDiagnostics(FlamorisLogger.Create()));
+        try { return new(boundary, await boundary.EnableAsync(permission)); }
         catch { boundary.Dispose(); throw; }
     }
     private void SessionInvalidated()
     {
+        Interlocked.Exchange(ref consentSession, null);
+        audioStop?.Cancel();
+        remoteSave?.Cancel();
         if (!closing) _ = Dispatcher.BeginInvoke(new Action(() =>
         {
             if (closing) return;
+            ClearConsent();
             var info = session.Info;
             if (!info.SharingAllowed) { Preview.Source = null; viewingRecording = playing = false; }
             if (!info.CaptureAllowed) { TargetLabel.Text = "対象未選択"; selectedChoice = null; }
@@ -126,7 +128,7 @@ public partial class MainWindow : Window
         {
             selected = WindowTarget.Select(choice);
             string name = selected.DisplayName;
-            input?.Stop(); session.SelectAndAllow(selected); selected = null; selectedChoice = choice;
+            input?.Stop(); session.SelectAndAllow(selected); approved = selected; selected = null; selectedChoice = choice;
             updatingControls = true; Share.IsChecked = Operations.IsChecked = false; updatingControls = false;
             Preview.Source = null; TargetLabel.Text = name; viewingRecording = playing = false; UpdateStatus();
         }
@@ -198,7 +200,7 @@ public partial class MainWindow : Window
     }
     private void StartRecording(object sender, RoutedEventArgs e)
     {
-        try { viewingRecording = playing = false; session.Observation.StartRecording(); UpdateStatus(); }
+        try { viewingRecording = playing = false; BeginTake(); UpdateStatus(); }
         catch (CaptureFault fault) { ShowError(fault.Code); }
         catch { ShowError("recording_failed"); }
     }
@@ -239,12 +241,12 @@ public partial class MainWindow : Window
     }
     private async void SaveVideo(object sender, RoutedEventArgs e)
     {
-        var dialog = new SaveFileDialog { Filter = "MP4動画（音声なし）|*.mp4", FileName = "Capture.mp4" };
+        var dialog = new SaveFileDialog { Filter = "MP4動画|*.mp4", FileName = "Capture.mp4" };
         if (dialog.ShowDialog(this) != true) return;
         exporting = true; UpdateStatus();
         try
         {
-            exportTask = VideoExporter.SaveMp4Async(session.Observation, dialog.FileName, shutdown.Token);
+            exportTask = ExportAsync(dialog.FileName, shutdown.Token);
             await exportTask;
             if (!closing) MessageBox.Show(this, "MP4を保存しました。", "FLAMORIS Capture");
         }
@@ -269,6 +271,9 @@ public partial class MainWindow : Window
     {
         if (closing || mcp is null) return;
         var info = session.Info; var recording = session.Observation.Summary(false);
+        Remote.IsEnabled = RemoteRecord.IsEnabled = info.SharingAllowed;
+        Audio.IsEnabled = info.SharingAllowed && !exporting && !recording.Recording;
+        Rate.IsEnabled = RegionInput.IsEnabled = FolderButton.IsEnabled = !exporting && !recording.Recording;
         CaptureButton.IsEnabled = info.SharingAllowed && !info.Busy && !recording.Recording && !exporting;
         Share.IsEnabled = Operations.IsEnabled = info.CaptureAllowed;
         WindowsList.IsEnabled = !recording.Recording && !exporting;

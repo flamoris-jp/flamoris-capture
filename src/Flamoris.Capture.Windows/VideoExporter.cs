@@ -13,10 +13,13 @@ namespace Flamoris.Capture.Windows;
 // Acquisition ends before export starts, keeping both capture and export memory bounded.
 public static class VideoExporter
 {
-    public static async Task SaveMp4Async(ObservationWorkspace recording, string destination, CancellationToken token = default)
+    public static async Task SaveMp4Async(ObservationWorkspace recording, string destination, CancellationToken token = default, ProcessAudio? audio = null, bool overwrite = true,
+        int? startMs = null, int? durationMs = null)
     {
         if (recording.IsRecording) throw new CaptureFault("busy");
         var frames = recording.Frames(false);
+        if (startMs is int start && durationMs is int length)
+            frames = frames.Where(f => f.TimeMs >= start && f.TimeMs < start + length).ToArray();
         if (frames.Length == 0) throw new CaptureFault("frame_unavailable");
         int width = frames[0].Image.OutputWidth, height = frames[0].Image.OutputHeight;
         // H.264 encoders require even dimensions. Pad only the last row/column with black.
@@ -26,12 +29,18 @@ public static class VideoExporter
         // MF_MT_DEFAULT_STRIDE, Media Foundation can interpret system-memory RGB as bottom-up.
         // Positive stride declares top-down rows; include the padded output column.
         raw.Properties[new Guid("644b4e48-1e02-4516-b0eb-c01ca9d49ac6")] = checked((uint)outputWidth * 4);
-        raw.FrameRate.Numerator = ObservationWorkspace.Fps; raw.FrameRate.Denominator = 1;
-        var source = new MediaStreamSource(new VideoStreamDescriptor(raw)) { BufferTime = TimeSpan.Zero, IsLive = false, CanSeek = false };
+        raw.FrameRate.Numerator = (uint)recording.RecordingRate; raw.FrameRate.Denominator = 1;
+        var video = new VideoStreamDescriptor(raw);
+        var pcm = new AudioStreamDescriptor(AudioEncodingProperties.CreatePcm(ProcessAudio.Rate, 2, 16));
+        var source = audio is null ? new MediaStreamSource(video) : new MediaStreamSource(video, pcm);
+        source.BufferTime = TimeSpan.Zero; source.IsLive = false; source.CanSeek = false;
+        int audioIndex = 0;
+        int audioFrames = (int)Math.Ceiling((frames[^1].TimeMs - frames[0].TimeMs + 1000d / recording.RecordingRate)
+            * ProcessAudio.Rate / 1000);
         var profile = MediaEncodingProfile.CreateMp4(VideoEncodingQuality.HD720p);
-        profile.Audio = null;
+        profile.Audio = audio is null ? null : AudioEncodingProperties.CreateAac(ProcessAudio.Rate, 2, 192000);
         profile.Video.Width = (uint)outputWidth; profile.Video.Height = (uint)outputHeight;
-        profile.Video.FrameRate.Numerator = ObservationWorkspace.Fps; profile.Video.FrameRate.Denominator = 1;
+        profile.Video.FrameRate.Numerator = (uint)recording.RecordingRate; profile.Video.FrameRate.Denominator = 1;
         profile.Video.Bitrate = 4_000_000;
         int index = 0;
         Exception? failure = null;
@@ -42,8 +51,20 @@ public static class VideoExporter
             try
             {
                 token.ThrowIfCancellationRequested();
+                if (audio is not null && e.Request.StreamDescriptor is AudioStreamDescriptor)
+                {
+                    int count = Math.Min(1024, audioFrames - audioIndex);
+                    if (count <= 0) { e.Request.Sample = null; return; }
+                    double start = audioIndex / (double)ProcessAudio.Rate;
+                    var chunk = audio.Slice(frames[0].TimeMs + start * 1000, count);
+                    var packet = MediaStreamSample.CreateFromBuffer(chunk.AsBuffer(), TimeSpan.FromSeconds(start));
+                    packet.Duration = TimeSpan.FromSeconds(count / (double)ProcessAudio.Rate);
+                    audioIndex += count;
+                    e.Request.Sample = packet;
+                    return;
+                }
                 if (index >= frames.Length) { e.Request.Sample = null; return; }
-                var frame = recording.ReadFrame(index, disclosure: false);
+                var frame = recording.ReadFrame(frames[index].Index, disclosure: false);
                 using var input = new InMemoryRandomAccessStream();
                 await input.WriteAsync(frame.Bytes.AsBuffer()); input.Seek(0);
                 var decoder = await BitmapDecoder.CreateAsync(input);
@@ -52,7 +73,7 @@ public static class VideoExporter
                 var padded = new byte[checked(outputWidth * outputHeight * 4)];
                 for (int row = 0; row < height; row++) System.Buffer.BlockCopy(pixels, row * width * 4, padded, row * outputWidth * 4, width * 4);
                 double first = frames[0].TimeMs;
-                double next = index + 1 < frames.Length ? frames[index + 1].TimeMs : frame.Frame.TimeMs + 1000d / ObservationWorkspace.Fps;
+                double next = index + 1 < frames.Length ? frames[index + 1].TimeMs : frame.Frame.TimeMs + 1000d / recording.RecordingRate;
                 var sample = MediaStreamSample.CreateFromBuffer(padded.AsBuffer(), TimeSpan.FromMilliseconds(frame.Frame.TimeMs - first));
                 sample.Duration = TimeSpan.FromMilliseconds(next - frame.Frame.TimeMs);
                 sample.KeyFrame = true; e.Request.Sample = sample; index++;
@@ -74,9 +95,10 @@ public static class VideoExporter
                 await prepared.TranscodeAsync().AsTask(token);
                 if (failure is not null) throw new CaptureFault("encoding_failed");
                 token.ThrowIfCancellationRequested();
-                if (index != frames.Length) throw new CaptureFault("encoding_failed");
+                if (index != frames.Length || audio is not null && audioIndex != audioFrames) throw new CaptureFault("encoding_failed");
             }
-            File.Move(temporary, output, true);
+            token.ThrowIfCancellationRequested();
+            File.Move(temporary, output, overwrite);
         }
         finally { try { File.Delete(temporary); } catch (IOException) { } }
     }

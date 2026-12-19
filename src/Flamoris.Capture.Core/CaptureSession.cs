@@ -52,6 +52,9 @@ public sealed class CaptureSession : IDisposable
             Invalidate(); sharing = allowed;
         }
     }
+    // Read by the local controller only, inside the same authority lane as commit.
+    public bool IsCurrent(ICaptureTarget candidate) => Invoke(() =>
+        sharing && ReferenceEquals(target, candidate) && candidate.IsAlive);
     public void CheckTarget()
     {
         lock (gate) { if (!disposed && target is not null && !target.IsAlive) Reset(); }

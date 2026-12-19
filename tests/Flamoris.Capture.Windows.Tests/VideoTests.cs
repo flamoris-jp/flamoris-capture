@@ -49,6 +49,40 @@ public sealed class VideoTests
         (true, true) => (210, 210, 40)
     };
 
+    [Fact]
+    public async Task TimedExcerptHasAnAudioTrack()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var jpeg = await Jpeg(96, 64);
+        using var session = new CaptureSession(new Backend(jpeg, 96, 64));
+        session.SelectAndAllow(new Target());
+        session.SetSharing(true);
+        var workspace = session.Observation;
+        workspace.StartRecording(30, null);
+        while (workspace.Summary().DurationMs < 850)
+        {
+            if (!workspace.IsRecording) throw new Exception(workspace.Summary().StopReason);
+            await Task.Delay(20, timeout.Token);
+        }
+        workspace.StopRecording();
+        await workspace.Completion;
+        var samples = new byte[ProcessAudio.Rate * 4];
+        for (int i = 0; i < samples.Length; i += 4)
+            samples[i + 1] = samples[i + 3] = (byte)((i / 100) % 32);
+        var audio = ProcessAudio.FromPcm(samples);
+        Assert.Equal(samples[19200..19240], audio.Slice(100, 10));
+        Assert.Equal(new byte[40], audio.Slice(1100, 10));
+        string path = Path.Combine(Path.GetTempPath(), $"capture-{Guid.NewGuid():N}.mp4");
+        try
+        {
+            await VideoExporter.SaveMp4Async(workspace, path, timeout.Token, audio, false, 150, 500);
+            var clip = await MediaClip.CreateFromFileAsync(await StorageFile.GetFileFromPathAsync(path));
+            Assert.NotEmpty(clip.EmbeddedAudioTracks);
+            Assert.InRange(clip.OriginalDuration.TotalMilliseconds, 300, 750);
+        }
+        finally { File.Delete(path); }
+    }
+
     [Theory]
     [InlineData(65, 49)] // Pad the final row and column.
     [InlineData(96, 64)] // No padding.

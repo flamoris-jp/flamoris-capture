@@ -21,10 +21,12 @@ public sealed class CaptureTests
         public static readonly byte[] Png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9xkAAAAASUVORK5CYII=");
         public Func<CancellationToken, Task>? Wait { get; set; }
         public int Calls;
+        public PixelRect? LastRegion { get; private set; }
         public bool LiveClock { get; set; }
         public byte[] Bytes { get; set; } = Png;
         public async Task<EncodedScreenshot> CaptureAsync(ICaptureTarget target, ScreenshotRequest request, CancellationToken token)
         {
+            LastRegion = request.Roi;
             Interlocked.Increment(ref Calls);
             if (Wait is not null) await Wait(token);
             return new(Bytes, "image/png", 1, 1, new(0, 0, 1, 1), null,
