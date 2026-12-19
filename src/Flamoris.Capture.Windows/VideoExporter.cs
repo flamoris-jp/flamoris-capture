@@ -86,7 +86,7 @@ public static class VideoExporter
         bool created = false;
         try
         {
-            var folder = await StorageFolder.GetFolderFromPathAsync(Path.GetDirectoryName(output)!);
+            var folder = await StorageFolder.GetFolderFromPathAsync(Path.GetDirectoryName(temporary)!);
             var file = await folder.CreateFileAsync(Path.GetFileName(temporary), CreationCollisionOption.FailIfExists);
             created = true;
             using (var stream = await file.OpenAsync(FileAccessMode.ReadWrite))
