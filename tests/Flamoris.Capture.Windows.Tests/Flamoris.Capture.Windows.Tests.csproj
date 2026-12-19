@@ -7,4 +7,8 @@
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.1" PrivateAssets="all" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Flamoris.Capture.App/WindowControl.cs" Link="WindowControl.cs"/>
+    <None Include="../../src/Flamoris.Capture.App/MainWindow.xaml" Link="MainWindow.source.xml" CopyToOutputDirectory="PreserveNewest"/>
+  </ItemGroup>
 </Project>

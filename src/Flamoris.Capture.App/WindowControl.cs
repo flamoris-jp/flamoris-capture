@@ -9,7 +9,7 @@ namespace Flamoris.Capture.App;
 internal static class WindowControl
 {
     [StructLayout(LayoutKind.Sequential)]
-    private struct Point { public int X, Y; }
+    internal struct Point { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)]
     private struct Rect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)]
@@ -50,7 +50,7 @@ internal static class WindowControl
         return state.Focus;
     }
 
-    private static bool NativeEdit(nint handle)
+    internal static bool NativeEdit(nint handle)
     {
         var name = new System.Text.StringBuilder(128);
         Require(GetClassNameW(handle, name, name.Capacity) > 0);
@@ -82,7 +82,7 @@ internal static class WindowControl
 
     // Resolve the selected window's own descendants even when another
     // application covers this point. Never query the desktop hit target.
-    private static nint ChildAt(nint root, Point screen)
+    internal static nint ChildAt(nint root, Point screen)
     {
         nint parent = root;
         for (int depth = 0; depth < 32; depth++)

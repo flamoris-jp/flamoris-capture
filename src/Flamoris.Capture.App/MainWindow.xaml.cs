@@ -32,7 +32,9 @@ public partial class MainWindow : Window
     private readonly CancellationTokenSource shutdown = new();
     public MainWindow()
     {
-        InitializeComponent(); host = new(session, new ContactSheetRenderer(), ControlAsync, () => saveState);
+        InitializeComponent();
+        Audio.IsEnabled = Audio.IsChecked = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348);
+        host = new(session, new ContactSheetRenderer(), ControlAsync, () => saveState);
         string settings = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FLAMORIS", "Capture", "mcp-settings.json");
         mcp = new(this, McpMenu, "flamoris.capture", settings, "FLAMORIS/Capture",
             Path.Combine(AppContext.BaseDirectory, "Flamoris.Capture.Bridge.exe"), Attach,
@@ -86,7 +88,7 @@ public partial class MainWindow : Window
     }
     private async Task<McpDesktopAttachment> Attach(McpPermission permission)
     {
-        if (session.Info.SharingAllowed && permission == McpPermission.Edit) session.SetSharing(false);
+        if (session.Info.SharingAllowed) session.SetSharing(false);
         ClearConsent();
         var tools = host.Tools().Where(t => permission == McpPermission.Edit || t.Kind == OperationKind.Query);
         var boundary = new McpBoundary(host, tools, new McpOptions { ApplicationLifetime = true, RequestTimeoutMs = 5000, MaxConcurrentRequests = 1 }, new McpDiagnostics(FlamorisLogger.Create()));
@@ -136,12 +138,13 @@ public partial class MainWindow : Window
         if (updatingControls || exporting || session.Observation.IsRecording) return;
         if (WindowsList.SelectedItem is not WindowChoice choice) return;
         if (choice.Handle == selectedChoice?.Handle && approved?.IsAlive == true) return;
+        if (selectedChoice is not null) recordingRegion = null;
         StopCapture(this, new RoutedEventArgs());
         WindowTarget? selected = null;
         try
         {
             selected = WindowTarget.Select(choice);
-            recordingRegion = null;
+
             input?.Stop(); session.SelectAndAllow(selected); approved = selected; selected = null; selectedChoice = choice;
             updatingControls = true; Share.IsChecked = Operations.IsChecked = false; updatingControls = false;
             Preview.Source = null; TargetLabel.Text = "「共有」を押して開始します"; viewingRecording = playing = false; UpdateStatus();
@@ -291,6 +294,7 @@ public partial class MainWindow : Window
     private void StopCapture(object sender, RoutedEventArgs e)
     {
         if (sender is not MainWindow) WindowsList.SelectedItem = null;
+        selectedChoice = null; approved = null;
         input?.Stop(); session.Stop(); updatingControls = true; Share.IsChecked = Operations.IsChecked = false; updatingControls = false;
         Preview.Source = null; TargetLabel.Text = "対象未選択"; viewingRecording = playing = false; UpdateStatus();
     }
