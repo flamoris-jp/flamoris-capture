@@ -86,6 +86,7 @@ public partial class MainWindow : Window
     }
     private async Task<McpDesktopAttachment> Attach(McpPermission permission)
     {
+        if (session.Info.SharingAllowed && permission == McpPermission.Edit) session.SetSharing(false);
         ClearConsent();
         var tools = host.Tools().Where(t => permission == McpPermission.Edit || t.Kind == OperationKind.Query);
         var boundary = new McpBoundary(host, tools, new McpOptions { ApplicationLifetime = true, RequestTimeoutMs = 5000, MaxConcurrentRequests = 1 }, new McpDiagnostics(FlamorisLogger.Create()));
@@ -100,10 +101,10 @@ public partial class MainWindow : Window
         if (!closing) _ = Dispatcher.BeginInvoke(new Action(() =>
         {
             if (closing) return;
-            ClearConsent();
             var info = session.Info;
+            if (!info.SharingAllowed || consentSession != info.SessionId) ClearConsent();
             if (!info.SharingAllowed) { Preview.Source = null; viewingRecording = playing = false; }
-            if (!info.CaptureAllowed) { TargetLabel.Text = "対象未選択"; selectedChoice = null; }
+            if (!info.CaptureAllowed) { TargetLabel.Text = "対象未選択"; selectedChoice = null; approved = null; WindowsList.SelectedItem = null; }
             updatingControls = true;
             Share.IsChecked = info.SharingAllowed;
             Operations.IsChecked = session.Observation.IsRecordingOperations;
@@ -117,22 +118,39 @@ public partial class MainWindow : Window
         if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionLogoff or SessionSwitchReason.ConsoleDisconnect or SessionSwitchReason.RemoteDisconnect) session.Stop();
     }
     private void PowerModeChanged(object sender, PowerModeChangedEventArgs e) { if (e.Mode == PowerModes.Suspend) session.Stop(); }
-    private void ReloadWindows() => WindowsList.ItemsSource = WindowTarget.List(new WindowInteropHelper(this).Handle);
-    private void RefreshWindows(object sender, RoutedEventArgs e) => ReloadWindows();
-    private void SelectWindow(object sender, RoutedEventArgs e)
+    private void ReloadWindows()
     {
-        if (exporting || session.Observation.IsRecording) return;
+        updatingControls = true;
+        try
+        {
+            var choices = WindowTarget.List(new WindowInteropHelper(this).Handle);
+            WindowsList.ItemsSource = choices;
+            WindowsList.SelectedItem = choices.FirstOrDefault(c => c.Handle == selectedChoice?.Handle);
+            if (selectedChoice != null && WindowsList.SelectedItem == null) StopCapture(this, new RoutedEventArgs());
+        }
+        finally { updatingControls = false; }
+    }
+    private void RefreshWindows(object? sender, EventArgs e) => ReloadWindows();
+    private void SelectWindow(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (updatingControls || exporting || session.Observation.IsRecording) return;
         if (WindowsList.SelectedItem is not WindowChoice choice) return;
+        if (choice.Handle == selectedChoice?.Handle && approved?.IsAlive == true) return;
+        StopCapture(this, new RoutedEventArgs());
         WindowTarget? selected = null;
         try
         {
             selected = WindowTarget.Select(choice);
-            string name = selected.DisplayName;
+            recordingRegion = null;
             input?.Stop(); session.SelectAndAllow(selected); approved = selected; selected = null; selectedChoice = choice;
             updatingControls = true; Share.IsChecked = Operations.IsChecked = false; updatingControls = false;
-            Preview.Source = null; TargetLabel.Text = name; viewingRecording = playing = false; UpdateStatus();
+            Preview.Source = null; TargetLabel.Text = "「共有」を押して開始します"; viewingRecording = playing = false; UpdateStatus();
         }
-        catch (CaptureFault fault) { ShowError(fault.Code); }
+        catch (Exception fault)
+        {
+            WindowsList.SelectedItem = null;
+            ShowError(fault is CaptureFault f ? f.Code : "target_unavailable");
+        }
         finally { selected?.Dispose(); }
     }
     private void ChangeSharing(object sender, RoutedEventArgs e)
@@ -140,10 +158,19 @@ public partial class MainWindow : Window
         if (closing || updatingControls || mcp is null) return;
         try
         {
-            if (Share.IsChecked == true && !notice.Confirm(this)) { Share.IsChecked = false; return; }
-            ShowNoticeSetting.IsChecked = !notice.Suppress;
-            // SetSharing revokes/cancels synchronously before UI refresh.
-            session.SetSharing(Share.IsChecked == true);
+            if (Share.IsChecked == true)
+            {
+                string id = session.Info.SessionId;
+                if (!ConfirmShare() || session.Info.SessionId != id) { Share.IsChecked = false; return; }
+                session.SetSharing(true);
+                consentSession = session.Info.SessionId;
+                consentGeneration++;
+            }
+            else
+            {
+                session.SetSharing(false);
+                ClearConsent();
+            }
             Preview.Source = null; viewingRecording = playing = false;
         }
         catch (Exception fault) { Share.IsChecked = false; ShowError(fault is CaptureFault f ? f.Code : "settings_failed"); }
@@ -263,6 +290,7 @@ public partial class MainWindow : Window
     }
     private void StopCapture(object sender, RoutedEventArgs e)
     {
+        if (sender is not MainWindow) WindowsList.SelectedItem = null;
         input?.Stop(); session.Stop(); updatingControls = true; Share.IsChecked = Operations.IsChecked = false; updatingControls = false;
         Preview.Source = null; TargetLabel.Text = "対象未選択"; viewingRecording = playing = false; UpdateStatus();
     }
@@ -271,9 +299,15 @@ public partial class MainWindow : Window
     {
         if (closing || mcp is null) return;
         var info = session.Info; var recording = session.Observation.Summary(false);
-        Remote.IsEnabled = RemoteRecord.IsEnabled = info.SharingAllowed;
-        Audio.IsEnabled = info.SharingAllowed && !exporting && !recording.Recording;
-        Rate.IsEnabled = RegionInput.IsEnabled = FolderButton.IsEnabled = !exporting && !recording.Recording;
+        Options.IsEnabled = !info.SharingAllowed;
+        RecordingOptions.IsEnabled = !exporting && !recording.Recording;
+        Share.Content = info.SharingAllowed ? "共有を終了" : "共有";
+        TargetLabel.Text = !info.CaptureAllowed ? "共有したいウィンドウを選んでください" :
+            info.SharingAllowed ? "共有中　" + SharedFeatures() :
+            "「共有」を押して開始　／　共有内容の変更は「設定」から";
+        RecordButton.Visibility = info.SharingAllowed && !recording.Recording ? Visibility.Visible : Visibility.Collapsed;
+        StopRecordButton.Visibility = recording.Recording ? Visibility.Visible : Visibility.Collapsed;
+        Playback.Visibility = recording.FrameCount > 0 && !recording.Recording ? Visibility.Visible : Visibility.Collapsed;
         CaptureButton.IsEnabled = info.SharingAllowed && !info.Busy && !recording.Recording && !exporting;
         Share.IsEnabled = Operations.IsEnabled = info.CaptureAllowed;
         WindowsList.IsEnabled = !recording.Recording && !exporting;

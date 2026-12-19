@@ -21,28 +21,25 @@ public partial class MainWindow
     {
         consentSession = null;
         consentGeneration++;
-        Remote.IsChecked = RemoteRecord.IsChecked = Audio.IsChecked = false;
         remoteSave?.Cancel();
     }
 
-    private void ConsentChanged(object sender, RoutedEventArgs e)
+    private int recordingRate = 10;
+    private PixelRect? recordingRegion;
+    private string SharedFeatures() => "画面" +
+        (Remote.IsChecked ? "・遠隔操作（背面含む）" : "") +
+        (RemoteRecord.IsChecked ? "・遠隔録画と保存" : "") +
+        (Audio.IsChecked ? "・録画時の音声" : "");
+
+    private bool ConfirmShare()
     {
-        var box = (System.Windows.Controls.CheckBox)sender;
-        consentGeneration++;
-        if (box.IsChecked == true)
-        {
-            var id = session.Info.SessionId;
-            string message = sender == Audio
-                ? "対象プロセスと子プロセスの音を録音します。同じアプリの別ウィンドウやタブの音も含まれることがあります。"
-                : sender == Remote
-                    ? "編集接続から対象の前面ウィンドウへクリックや文字入力が可能になります。送信や変更が発生する場合があります。"
-                    : "編集接続から録画開始・停止と選択フォルダーへの保存を許可します。録画開始で前回の一時録画が置き換わります。";
-            if (MessageBox.Show(this, message, "今回の共有中に許可", MessageBoxButton.YesNo,
-                MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes ||
-                id != session.Info.SessionId || !session.Info.SharingAllowed) box.IsChecked = false;
-            else consentSession = id;
-        }
-        if (RemoteRecord.IsChecked != true) remoteSave?.Cancel();
+        if (!Remote.IsChecked && !RemoteRecord.IsChecked && !Audio.IsChecked) return notice.Confirm(this);
+        string message = $"「{selectedChoice?.Title}」を共有しますか？\n\n{SharedFeatures()}";
+        if (Remote.IsChecked) message += "\n背面でもクリックや文字入力、送信が可能になります。";
+        if (RemoteRecord.IsChecked) message += "\n録画開始で前の一時録画が置き換わります。保存先は手元で選択します。";
+        if (Audio.IsChecked) message += "\n同じアプリの別画面や子プロセスの音も録音されることがあります。";
+        return MessageBox.Show(this, message + "\n\n機密情報を表示しないでください。", "共有の確認",
+            MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
     }
 
     private void ChooseFolder(object sender, RoutedEventArgs e)
@@ -51,7 +48,7 @@ public partial class MainWindow
         if (picker.ShowDialog(this) != true) return;
         destination = picker.FolderName;
         FolderButton.ToolTip = destination;
-        RemoteRecord.IsChecked = false;
+        FolderButton.Header = "遠隔保存先を変更…";
         consentGeneration++;
     }
 
@@ -105,13 +102,6 @@ public partial class MainWindow
     private void BeginTake()
     {
         if (exporting || session.Observation.IsRecording || sound is { IsCompleted: false }) throw new CaptureFault("busy");
-        PixelRect? region = null;
-        if (!string.IsNullOrWhiteSpace(RegionInput.Text))
-        {
-            var values = RegionInput.Text.Split(',').Select(s => int.TryParse(s, out int n) ? n : -1).ToArray();
-            if (values.Length != 4) throw new CaptureFault("invalid_request");
-            region = new(values[0], values[1], values[2], values[3]);
-        }
         bool audio = Audio.IsChecked == true;
         if (approved is null || !session.IsCurrent(approved)) throw new CaptureFault("forbidden");
         if (audio && (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348) || consentSession != session.Info.SessionId))
@@ -119,7 +109,7 @@ public partial class MainWindow
         session.Invoke(() =>
         {
             if (!session.IsCurrent(approved)) throw new CaptureFault("forbidden");
-            session.Observation.StartRecording(Rate.SelectedIndex switch { 1 => 30, 2 => 60, _ => 10 }, region);
+            session.Observation.StartRecording(recordingRate, recordingRegion);
             audioStop = new CancellationTokenSource();
             return true;
         });
